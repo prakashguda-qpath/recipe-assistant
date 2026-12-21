@@ -105,6 +105,13 @@ header h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.05;font-weight:8
 .dbx input{width:100%;min-height:56px;border-radius:16px;border:2px solid var(--line);background:var(--bg);padding:0 16px;font-size:18px;-webkit-user-select:text;user-select:text}
 .link{border:0;background:none;color:var(--soft);text-decoration:underline;font-size:16px;min-height:44px;padding:0 8px}
 .err{color:var(--red);font-weight:600}
+#cam{position:fixed;width:2px;height:2px;opacity:.01;pointer-events:none;left:0;top:0}
+.wave{display:flex;align-items:center;gap:8px}
+.wave[aria-pressed=true]{background:var(--red);color:#fff}
+#waveDot{width:12px;height:12px;border-radius:50%;background:var(--line);transition:transform .08s}
+.wave[aria-pressed=true] #waveDot{background:#fff}
+#toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%) scale(.9);background:var(--ink);color:var(--bg);font-size:44px;font-weight:800;border-radius:28px;padding:18px 40px;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:9}
+#toast.on{opacity:.92;transform:translate(-50%,-50%) scale(1)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -140,12 +147,14 @@ header h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.05;font-weight:8
 </section>
 
 <section class="view" id="cook">
-  <header class="pad"><button class="back" id="cookBack">← Ingredients</button><h1 id="cookTitle"></h1></header>
+  <header class="pad"><button class="back" id="cookBack">← Ingredients</button><h1 id="cookTitle"></h1><button class="back wave" id="waveBtn" aria-pressed="false"><i id="waveDot"></i>Hand wave: off</button><button class="back" id="waveSwap" hidden title="Swap wave directions">⇄</button></header>
   <div class="bar pad" style="margin-inline:clamp(16px,4vw,40px);padding:0"><div id="bar"></div></div>
   <div class="steps pad" id="steps"></div>
   <div class="hint pad"><span>Tap left: back</span><span id="stepCount"></span><span>Tap right: next</span></div>
 </section>
 
+<video id="cam" playsinline muted autoplay></video>
+<div id="toast" aria-live="polite"></div>
 <section class="view" id="end">
   <header class="pad"><button class="back" id="endBack">← Last step</button><h1 id="endTitle"></h1></header>
   <div class="done pad">
@@ -266,7 +275,7 @@ const QS=[
 ];
 const matches=()=>R.filter(r=>QS.every(Q=>!st.ans[Q.k]||Q.get(r).includes(st.ans[Q.k])));
 
-function show(v){st.view=v;for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id===v);render();scrollTo(0,0)}
+function show(v){const was=st.view;st.view=v;const cooking=['cook','end'].includes(v);if(typeof WV!=='undefined'){if(!cooking&&WV.on)waveStop(true);else if(cooking&&!WV.on&&ls.get('wave.on')&&!['cook','end'].includes(was))waveStart()}for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id===v);render();scrollTo(0,0)}
 
 function render(){
   const r=R[st.r];
@@ -359,6 +368,65 @@ addEventListener('keydown',e=>{
   if(['ArrowRight','ArrowDown','PageDown',' '].includes(e.key)){e.preventDefault();move(1)}
   if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)){e.preventDefault();move(-1)}
 });
+
+
+// ---- Hand wave: front camera, frame differencing at 64x48, all on the device, only in cook mode ----
+const WV={on:false,stream:null,prev:null,track:[],cool:0,timer:0};
+const WW=64,WH=48,wc=document.createElement('canvas');wc.width=WW;wc.height=WH;
+const wx=wc.getContext('2d',{willReadFrequently:true});
+const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),550)};
+function waveUI(msg){
+  const b=$('waveBtn');b.setAttribute('aria-pressed',WV.on);
+  b.lastChild.textContent=msg||('Hand wave: '+(WV.on?'on':'off'));
+  $('waveSwap').hidden=!WV.on;
+}
+async function waveStart(){
+  if(WV.on)return;
+  if(!navigator.mediaDevices?.getUserMedia){waveUI('No camera access');return}
+  try{
+    WV.stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:320},height:{ideal:240},frameRate:{ideal:15}}});
+    const v=$('cam');v.srcObject=WV.stream;await v.play();
+    WV.on=true;WV.prev=null;WV.track=[];ls.set('wave.on',true);waveUI();waveTick();
+  }catch(e){WV.stream=null;ls.set('wave.on',false);waveUI(e.name==='NotAllowedError'?'Camera not allowed':'Camera unavailable')}
+}
+function waveStop(keepPref){
+  WV.on=false;clearTimeout(WV.timer);
+  WV.stream?.getTracks().forEach(t=>t.stop());WV.stream=null;$('cam').srcObject=null;
+  if(!keepPref)ls.set('wave.on',false);
+  waveUI();
+}
+function waveTick(){
+  if(!WV.on)return;
+  const v=$('cam');
+  if(v.readyState>=2){
+    wx.drawImage(v,0,0,WW,WH);
+    const d=wx.getImageData(0,0,WW,WH).data,g=new Uint8Array(WW*WH);
+    for(let i=0;i<g.length;i++)g[i]=(d[i*4]*2+d[i*4+1]*5+d[i*4+2])>>3;
+    if(WV.prev){
+      let n=0,sx=0;
+      for(let y=0;y<WH;y++)for(let x=0;x<WW;x++){const k=y*WW+x;if(Math.abs(g[k]-WV.prev[k])>28){n++;sx+=x}}
+      const frac=n/(WW*WH),now=performance.now();
+      $('waveDot').style.transform=`scale(${1+Math.min(frac*12,1.4)})`;
+      if(frac>0.015&&frac<0.55&&now>WV.cool){
+        WV.track.push({t:now,c:sx/n/WW});
+        WV.track=WV.track.filter(p=>now-p.t<900);
+        if(WV.track.length>=3){
+          const a=WV.track[0].c,b=WV.track[WV.track.length-1].c,dx=b-a;
+          if(Math.abs(dx)>0.28){
+            const dir=(dx>0?1:-1)*(ls.get('wave.swap')?-1:1);
+            WV.track=[];WV.cool=now+1100;
+            if(['cook','end'].includes(st.view)){toast(dir>0?'Next ▶':'◀ Back');move(dir)}
+          }
+        }
+      }else if(frac<=0.015)WV.track=[];
+    }
+    WV.prev=g;
+  }
+  WV.timer=setTimeout(waveTick,66);
+}
+$('waveBtn').onclick=()=>WV.on?waveStop():waveStart();
+$('waveSwap').onclick=()=>{ls.set('wave.swap',!ls.get('wave.swap'));toast(ls.get('wave.swap')?'Directions swapped':'Directions normal')};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&WV.on)waveStop(true);else if(!document.hidden&&['cook','end'].includes(st.view)&&ls.get('wave.on'))waveStart()});
 
 const h=window.claude?.hot;
 h?.snapshot(()=>st);
