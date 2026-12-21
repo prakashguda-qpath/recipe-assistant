@@ -336,7 +336,7 @@ function catOf(r){
 // ---- search: whole words, plurals folded, common Indian/US names treated as the same thing ----
 const stem=w=>w.length>3&&/ies$/.test(w)?w.slice(0,-3)+'y':w.length>3&&/oes$/.test(w)?w.slice(0,-2):w.length>3&&/[^s]s$/.test(w)?w.slice(0,-1):w;
 const norm=t=>' '+String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').replace(/\b(chana|channa|chana) dh?al\b/g,'chanadal').trim().split(' ').map(stem).join(' ')+' ';
-const SYN=[['chickpea','chana','chole','garbanzo'],['potato','aloo'],['okra','bhindi'],['cauliflower','gobi'],['spinach','palak'],['bell pepper','capsicum'],['eggplant','brinjal','baingan'],['shrimp','prawn'],['lentil','dal','dhal'],['kidney bean','rajma'],['yogurt','curd','dahi'],['chili','chilli','chile'],['fenugreek','methi'],['peanut','groundnut'],['cilantro','coriander leave','coriander leaf'],['pasta','spaghetti','macaroni','penne'],['cottage cheese','paneer'],['green bean','bean']].map(g=>g.map(x=>norm(x).trim()));
+const SYN=[['chickpea','chana','chole','garbanzo'],['korma','kurma'],['pea','matar'],['carrot','gajar','gaajar'],['vermicelli','semiya','semiyan','seviyan'],['potato','aloo'],['okra','bhindi'],['cauliflower','gobi'],['spinach','palak'],['bell pepper','capsicum'],['eggplant','brinjal','baingan'],['shrimp','prawn'],['lentil','dal','dhal'],['kidney bean','rajma'],['yogurt','curd','dahi'],['chili','chilli','chile'],['fenugreek','methi'],['peanut','groundnut'],['cilantro','coriander leave','coriander leaf'],['pasta','spaghetti','macaroni','penne'],['cottage cheese','paneer'],['green bean','bean']].map(g=>g.map(x=>norm(x).trim()));
 const expand=w=>{const set=new Set([w]);for(const g of SYN)if(g.includes(w))g.forEach(x=>set.add(x));if(set.has('dal'))set.add('chanadal');return [...set]}; // "dal" finds chana dal too, but "chana dal" finds only chana dal
 // fields that say what a recipe IS; "pairs with" and the summary are left out on purpose
 const fieldsOf=r=>r._f&&r._f.cols===COLS?r._f:(r._f={cols:COLS,name:norm(r.title)+norm((r.tags.key||[]).join(' , ')),tag:norm([r.tags.cuisine,r.tags.course,r.tags.method,...(r.tags.diet||[]),...colsOf(r)].join(' , ')),ing:norm(r.ingredients.flatMap(g=>g.items).join(' , '))});
@@ -447,7 +447,7 @@ addEventListener('keydown',e=>{
 // ---- Hands-free: thumbs up = next, thumbs down = back. MediaPipe gesture model, runs on the iPad only in cook mode ----
 const WV={on:false,stream:null,timer:0,rec:null,loading:null,hold:{g:'',n:0},armed:true,free:0};
 // ---- Self-update: Home Screen apps keep an old saved copy; fetch the newest page and reload if it changed ----
-const APP_V='v11';
+const APP_V='v12';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});
