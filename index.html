@@ -99,6 +99,10 @@ header h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.05;font-weight:8
 .done h2{font-size:clamp(36px,6vw,56px);line-height:1.05;margin:0}
 .done textarea{width:100%;min-height:140px;border-radius:18px;border:2px solid var(--line);background:var(--bg);padding:16px;font:inherit;font-size:20px;-webkit-user-select:text;user-select:text}
 .row{display:flex;gap:14px;flex-wrap:wrap}
+.dbx{display:flex;flex-direction:column;align-items:center;gap:12px;width:min(100%,560px)}
+.dbx input{width:100%;min-height:56px;border-radius:16px;border:2px solid var(--line);background:var(--bg);padding:0 16px;font-size:18px;-webkit-user-select:text;user-select:text}
+.link{border:0;background:none;color:var(--soft);text-decoration:underline;font-size:16px;min-height:44px;padding:0 8px}
+.err{color:var(--red);font-weight:600}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -111,6 +115,7 @@ header h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.05;font-weight:8
     <button class="choice b" id="suggest">Suggest something<span>A few quick questions</span></button>
   </div>
   <p class="small" id="count"></p>
+  <div class="dbx" id="dbx"></div>
 </section>
 
 <section class="view" id="ask">
@@ -156,8 +161,99 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 let R=[], st={view:'home',r:0,i:0,ans:{},qi:0,checked:[],from:'know'};
 const NOTES_KEY='recipeNotes.v1';
-const notes=(()=>{try{return JSON.parse(localStorage.getItem(NOTES_KEY))||{}}catch{return{}}})();
+let notes=(()=>{try{return JSON.parse(localStorage.getItem(NOTES_KEY))||{}}catch{return{}}})();
 const noteFor=r=>notes[r.id]?.text||r.myNote||'';
+
+
+// ---- Dropbox: sign-in (PKCE, no secret), recipes from /recipes/converted, notes in notes.json ----
+const APP_KEY='1fb2idva17nv8n4', DIR='/recipes/converted', NOTES_FILE=DIR+'/notes.json';
+const REDIRECT=location.origin+location.pathname;
+const DBX_OK=/github\.io$|^localhost$|^127\./.test(location.hostname);
+const ls={get:k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}},del:k=>{try{localStorage.removeItem(k)}catch{}}};
+const b64u=a=>btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+let SRC='', dbxMsg='', showCode=false;
+
+async function signIn(withRedirect){
+  const a=new Uint8Array(32);crypto.getRandomValues(a);const v=b64u(a);
+  const c=b64u(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))));
+  ls.set('dbx.pkce',{v,redirect:withRedirect});
+  const q=new URLSearchParams({client_id:APP_KEY,response_type:'code',code_challenge:c,code_challenge_method:'S256',token_access_type:'offline'});
+  if(withRedirect)q.set('redirect_uri',REDIRECT);
+  const url='https://www.dropbox.com/oauth2/authorize?'+q;
+  if(withRedirect)location.href=url;else window.open(url,'_blank');
+}
+function saveTok(t){const old=ls.get('dbx.tok')||{};ls.set('dbx.tok',{access:t.access_token,refresh:t.refresh_token||old.refresh,exp:Date.now()+((t.expires_in||14400)-120)*1000})}
+async function exchange(code){
+  const p=ls.get('dbx.pkce');if(!p)throw new Error('Sign-in expired. Please try again.');
+  const b=new URLSearchParams({code:code.trim(),grant_type:'authorization_code',client_id:APP_KEY,code_verifier:p.v});
+  if(p.redirect)b.set('redirect_uri',REDIRECT);
+  const r=await fetch('https://api.dropboxapi.com/oauth2/token',{method:'POST',body:b});
+  if(!r.ok)throw new Error('Dropbox did not accept the sign-in ('+r.status+'). Please try again.');
+  saveTok(await r.json());ls.del('dbx.pkce');
+}
+async function token(){
+  const t=ls.get('dbx.tok');if(!t)return null;
+  if(Date.now()<t.exp)return t.access;
+  const r=await fetch('https://api.dropboxapi.com/oauth2/token',{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',refresh_token:t.refresh,client_id:APP_KEY})});
+  if(r.status===400||r.status===401){ls.del('dbx.tok');return null}
+  if(!r.ok)throw new Error('offline');
+  saveTok(await r.json());return ls.get('dbx.tok').access;
+}
+async function api(path,arg){
+  const r=await fetch('https://api.dropboxapi.com/2/'+path,{method:'POST',headers:{Authorization:'Bearer '+await token(),'Content-Type':'application/json'},body:JSON.stringify(arg)});
+  if(!r.ok)throw new Error(path+' '+r.status);return r.json();
+}
+async function download(path){
+  const r=await fetch('https://content.dropboxapi.com/2/files/download',{method:'POST',headers:{Authorization:'Bearer '+await token(),'Dropbox-API-Arg':JSON.stringify({path})}});
+  if(r.status===409)return null;if(!r.ok)throw new Error('download '+r.status);
+  return JSON.parse(await r.text());
+}
+async function upload(path,obj){
+  const r=await fetch('https://content.dropboxapi.com/2/files/upload',{method:'POST',headers:{Authorization:'Bearer '+await token(),'Content-Type':'application/octet-stream','Dropbox-API-Arg':JSON.stringify({path,mode:'overwrite',mute:true})},body:JSON.stringify(obj,null,1)});
+  if(!r.ok)throw new Error('upload '+r.status);
+}
+async function loadDropbox(){
+  let page=await api('files/list_folder',{path:DIR}),entries=page.entries;
+  while(page.has_more){page=await api('files/list_folder/continue',{cursor:page.cursor});entries=entries.concat(page.entries)}
+  const files=entries.filter(e=>e['.tag']==='file'&&/\.json$/i.test(e.name)&&e.path_lower!==NOTES_FILE).sort((a,b)=>a.name.localeCompare(b.name));
+  const lists=await Promise.all(files.map(f=>download(f.path_lower).catch(()=>null)));
+  const byId=new Map();
+  lists.flat().forEach(r=>{if(r&&r.id&&Array.isArray(r.steps))byId.set(r.id,r)});
+  const remote=(await download(NOTES_FILE))||{};
+  return {recs:[...byId.values()].sort((a,b)=>a.title.localeCompare(b.title)),remote};
+}
+// notes: remote file is the record; a note saved while offline stays "pending" locally until uploaded
+async function syncNotes(remote){
+  const pending=Object.entries(notes).filter(([,n])=>n.pending);
+  const merged=Object.assign({},remote);
+  pending.forEach(([id,n])=>{merged[id]={text:n.text,date:n.date}});
+  notes=Object.fromEntries(Object.entries(merged).map(([id,n])=>[id,{text:n.text,date:n.date}]));
+  if(pending.length){try{await upload(NOTES_FILE,merged)}catch{pending.forEach(([id])=>notes[id].pending=true)}}
+  ls.set(NOTES_KEY,notes);
+}
+async function saveNote(id,text){
+  notes[id]={text,date:new Date().toLocaleDateString(),pending:true};ls.set(NOTES_KEY,notes);
+  if(!ls.get('dbx.tok'))return 'Saved on this iPad.';
+  try{const remote=(await download(NOTES_FILE))||{};await syncNotes(remote);return notes[id].pending?'Saved on this iPad; it will reach Dropbox when you are back online.':'Saved to Dropbox.'}
+  catch{return 'Saved on this iPad; it will reach Dropbox when you are back online.'}
+}
+function renderDbx(){
+  const box=$('dbx');if(!box)return;
+  if(!DBX_OK){box.innerHTML='';return}
+  const signed=!!ls.get('dbx.tok');
+  let h=dbxMsg?`<p class="${/fail|not|expired|again/i.test(dbxMsg)?'err':'small'}">${esc(dbxMsg)}</p>`:'';
+  if(!signed){
+    h+=`<button class="big" id="dbxGo">Connect Dropbox</button><button class="link" id="dbxCodeShow">Sign in with a code instead</button>`;
+    if(showCode)h+=`<p class="small">Dropbox opens in a new tab. Approve, copy the code it shows, then paste it here.</p><button class="ghost" id="dbxOpen">Open Dropbox sign-in</button><input id="dbxCode" placeholder="Paste the code from Dropbox" autocomplete="off"><button class="big" id="dbxUse">Use code</button>`;
+  }else h+=`<button class="link" id="dbxReload">Refresh recipes</button>`;
+  box.innerHTML=h;
+  const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
+  on('dbxGo',()=>signIn(true));
+  on('dbxCodeShow',()=>{showCode=!showCode;renderDbx()});
+  on('dbxOpen',()=>signIn(false));
+  on('dbxUse',async()=>{try{await exchange($('dbxCode').value);dbxMsg='';showCode=false;await boot()}catch(e){dbxMsg=e.message;renderDbx()}});
+  on('dbxReload',()=>boot());
+}
 
 // ---- questions for "suggest" ----
 const QS=[
@@ -172,7 +268,7 @@ function show(v){st.view=v;for(const s of document.querySelectorAll('.view'))s.c
 
 function render(){
   const r=R[st.r];
-  if(st.view==='home') $('count').textContent=R.length+' recipes loaded (sample)';
+  if(st.view==='home'){$('count').textContent=R.length+(R.length===1?' recipe':' recipes')+(SRC?' · '+SRC:'');renderDbx()}
   if(st.view==='ask') renderAsk();
   if(st.view==='list') renderList();
   if(st.view==='prep') renderPrep(r);
@@ -252,10 +348,8 @@ $('endBack').onclick=()=>{st.i=R[st.r].steps.length-1;show('cook')};
 $('skipNote').onclick=()=>show('home');
 $('saveNote').onclick=()=>{
   const r=R[st.r],t=$('noteBox').value.trim();
-  notes[r.id]={text:t,date:new Date().toLocaleDateString()};
-  try{localStorage.setItem(NOTES_KEY,JSON.stringify(notes))}catch{}
-  $('saved').textContent='Saved. You will see it next time on the ingredients screen.';
-  setTimeout(()=>show('home'),1200);
+  $('saved').textContent='Saving…';
+  saveNote(r.id,t).then(m=>{$('saved').textContent=m+' You will see it next time on the ingredients screen.';setTimeout(()=>show('home'),1800)});
 };
 
 addEventListener('keydown',e=>{
@@ -266,11 +360,31 @@ addEventListener('keydown',e=>{
 
 const h=window.claude?.hot;
 h?.snapshot(()=>st);
-fetch('recipes/sample.json').then(x=>x.json()).then(data=>{
-  R=data;
-  const start=d=>{if(d&&d.view&&R[d.r]){st=Object.assign(st,d)}show(st.view)};
-  h?.ready?h.ready(start):start(h?.data);
-}).catch(()=>{$('count').textContent='Could not load recipes.'});
+const local=()=>fetch('recipes/pilot.json').then(x=>{if(!x.ok)throw 0;return x.json()}).catch(()=>fetch('recipes/sample.json').then(x=>x.json()));
+let started=false;
+function go(){if(!started){started=true;const start=d=>{if(d&&d.view&&R[d.r])st=Object.assign(st,d);show(st.view)};h?.ready?h.ready(start):start(h?.data)}else if(st.view==='home')render()}
+async function boot(){
+  const q=new URLSearchParams(location.search);
+  if(DBX_OK&&q.get('code')){history.replaceState(null,'',REDIRECT);try{await exchange(q.get('code'))}catch(e){dbxMsg=e.message}}
+  if(DBX_OK&&q.get('error')){history.replaceState(null,'',REDIRECT);dbxMsg='Dropbox sign-in was cancelled.'}
+  const cache=DBX_OK&&ls.get('dbx.cache');
+  if(cache&&ls.get('dbx.tok')){R=cache;SRC='from Dropbox';go()}
+  if(DBX_OK&&ls.get('dbx.tok')){
+    try{
+      SRC='checking Dropbox…';if(started&&st.view==='home')render();
+      const {recs,remote}=await loadDropbox();
+      await syncNotes(remote);
+      if(recs.length){R=recs;ls.set('dbx.cache',recs)}
+      SRC=recs.length?'from Dropbox':'Dropbox folder has no recipes yet';dbxMsg='';
+    }catch(e){SRC=cache?'from Dropbox (offline copy)':'';if(!ls.get('dbx.tok'))dbxMsg='Dropbox sign-in expired. Please connect again.';else if(!cache)dbxMsg='Could not reach Dropbox. Check Wi-Fi and tap Refresh.'}
+    if(!R.length){R=await local();SRC='sample'}
+    if(st.r>=R.length)st.r=0;
+    go();return;
+  }
+  try{R=await local();SRC=DBX_OK?'sample':''}catch{$('count').textContent='Could not load recipes.'}
+  go();
+}
+boot();
 }
 </script>
 </body>
