@@ -149,7 +149,7 @@ header h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.05;font-weight:8
 </section>
 
 <section class="view" id="cook">
-  <header class="pad"><button class="back" id="cookBack">← Ingredients</button><h1 id="cookTitle"></h1><button class="back wave" id="waveBtn" aria-pressed="false"><i id="waveDot"></i>Hand wave: off</button><button class="back" id="waveSwap" hidden title="Swap wave directions">⇄</button></header>
+  <header class="pad"><button class="back" id="cookBack">← Ingredients</button><h1 id="cookTitle"></h1><button class="back wave" id="waveBtn" aria-pressed="false"><i id="waveDot"></i>Hand wave: off</button><button class="back" id="waveTeach" hidden>Teach my wave</button></header>
   <div class="bar pad" style="margin-inline:clamp(16px,4vw,40px);padding:0"><div id="bar"></div></div>
   <div class="steps pad" id="steps"></div>
   <div class="hint pad"><span>Tap left: back</span><span id="stepCount"></span><span>Tap right: next</span></div>
@@ -282,7 +282,7 @@ function show(v){const was=st.view;st.view=v;const cooking=['cook','end'].includ
 
 function render(){
   const r=R[st.r];
-  if(st.view==='home'){$('count').textContent=R.length+(R.length===1?' recipe':' recipes')+(SRC?' · '+SRC:'')+' · v3';renderDbx()}
+  if(st.view==='home'){$('count').textContent=R.length+(R.length===1?' recipe':' recipes')+(SRC?' · '+SRC:'')+' · v4';renderDbx()}
   if(st.view==='ask') renderAsk();
   if(st.view==='list') renderList();
   if(st.view==='prep') renderPrep(r);
@@ -374,14 +374,14 @@ addEventListener('keydown',e=>{
 
 
 // ---- Hand wave: front camera, frame differencing at 64x48, all on the device, only in cook mode ----
-const WV={on:false,stream:null,prev:null,track:[],cool:0,timer:0};
+const WV={on:false,stream:null,prev:null,seg:null,quiet:0,timer:0,teach:null};
 const WW=64,WH=48,wc=document.createElement('canvas');wc.width=WW;wc.height=WH;
 const wx=wc.getContext('2d',{willReadFrequently:true});
 const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),550)};
 function waveUI(msg){
   const b=$('waveBtn');b.setAttribute('aria-pressed',WV.on);
   b.lastChild.textContent=msg||('Hand wave: '+(WV.on?'on':'off'));
-  $('waveSwap').hidden=!WV.on;$('wavePeek').hidden=!WV.on;
+  $('waveTeach').hidden=!WV.on;$('wavePeek').hidden=!WV.on;
 }
 async function waveStart(){
   if(WV.on)return;
@@ -389,7 +389,7 @@ async function waveStart(){
   try{
     WV.stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:320},height:{ideal:240},frameRate:{ideal:15}}});
     const v=$('cam');v.srcObject=WV.stream;await v.play();
-    WV.on=true;WV.prev=null;WV.track=[];ls.set('wave.on',true);waveUI();waveTick();
+    WV.on=true;WV.prev=null;WV.seg=null;WV.quiet=0;ls.set('wave.on',true);waveUI();waveTick();
   }catch(e){WV.stream=null;ls.set('wave.on',false);waveUI(e.name==='NotAllowedError'?'Camera not allowed':'Camera unavailable')}
 }
 function waveStop(keepPref){
@@ -398,41 +398,68 @@ function waveStop(keepPref){
   if(!keepPref)ls.set('wave.on',false);
   waveUI();
 }
+// A wave = one burst of motion that starts after a calm moment and ends when things go still.
+// It counts only if the motion moved steadily in the direction you taught (default: your right-to-left).
+// The opposite sweep, your hand returning, slow drift and light changes are ignored. Back = tap left.
+const QUIET=0.008,ARM_FRAMES=4;
+function waveDir(){return ls.get('wave.dir')||{x:1,y:0}}
+function judge(seg){
+  const P=seg.pts;if(P.length<3)return null;
+  const dur=P[P.length-1].t-P[0].t;if(dur<120||dur>1300)return null;
+  const dx=P[P.length-1].x-P[0].x,dy=P[P.length-1].y-P[0].y,len=Math.hypot(dx,dy);
+  if(len<0.3)return null;
+  let good=0;for(let i=1;i<P.length;i++)if((P[i].x-P[i-1].x)*dx+(P[i].y-P[i-1].y)*dy>0)good++;
+  if(good/(P.length-1)<0.7)return null;
+  return {dx,dy,len};
+}
+function waveDone(seg){
+  const m=judge(seg);
+  if(WV.teach){
+    if(!m){toast('Try again');return}
+    WV.teach.push(m);
+    if(WV.teach.length<3){toast(`Good — ${3-WV.teach.length} more`);return}
+    let x=0,y=0;for(const t of WV.teach){x+=t.dx/t.len;y+=t.dy/t.len}
+    const L=Math.hypot(x,y);WV.teach=null;
+    if(L<2.4){toast('Not consistent — tap Teach again');return}
+    ls.set('wave.dir',{x:x/L,y:y/L});toast('Learned ✓');return;
+  }
+  if(!m)return;
+  const u=waveDir(),along=m.dx*u.x+m.dy*u.y,across=Math.abs(m.dx*u.y-m.dy*u.x);
+  if(along>0.28&&along>1.6*across&&['cook','end'].includes(st.view)){toast('Next ▶');move(1)}
+}
 const pv=$('wavePrev').getContext('2d'),pimg=pv.createImageData(WW,WH);
 function waveTick(){
   if(!WV.on)return;
   const v=$('cam');
   if(v.readyState>=2&&v.videoWidth){
     wx.drawImage(v,0,0,WW,WH);
-    const d=wx.getImageData(0,0,WW,WH).data,g=new Uint8Array(WW*WH),o=pimg.data;
-    for(let i=0;i<g.length;i++){g[i]=(d[i*4]*2+d[i*4+1]*5+d[i*4+2])>>3;o[i*4]=o[i*4+1]=o[i*4+2]=g[i]>>1;o[i*4+3]=255}
+    const d=wx.getImageData(0,0,WW,WH).data,g=new Uint8Array(WW*WH),o=pimg.data;let mean=0;
+    for(let i=0;i<g.length;i++){g[i]=(d[i*4]*2+d[i*4+1]*5+d[i*4+2])>>3;mean+=g[i];o[i*4]=o[i*4+1]=o[i*4+2]=g[i]>>1;o[i*4+3]=255}
+    mean/=g.length;
     if(WV.prev){
+      const P=WV.prev,shift=mean-WV.prevMean;   // cancel whole-picture brightness changes (auto-exposure)
       let n=0,sx=0,sy=0;
-      for(let y=0;y<WH;y++)for(let x=0;x<WW;x++){const k=y*WW+x;if(Math.abs(g[k]-WV.prev[k])>24){n++;sx+=x;sy+=y;o[k*4]=255;o[k*4+1]=60;o[k*4+2]=40}}
-      const frac=n/(WW*WH),now=performance.now();
-      $('waveInfo').textContent=`${v.videoWidth}×${v.videoHeight} · motion ${Math.round(frac*100)}%`;
-      if(frac>0.01&&frac<0.9&&now>WV.cool){
-        WV.track.push({t:now,x:sx/n/WW,y:sy/n/WH});
-        WV.track=WV.track.filter(p=>now-p.t<1000);
-        if(WV.track.length>=3){
-          const f=WV.track[0],l=WV.track[WV.track.length-1],dx=l.x-f.x,dy=l.y-f.y;
-          // use whichever axis the hand moved along; the camera image may be rotated
-          const big=Math.abs(dx)>=Math.abs(dy)?dx:dy;
-          if(Math.abs(big)>0.25&&Math.abs(big)>1.4*Math.min(Math.abs(dx),Math.abs(dy))){
-            const dir=(big>0?1:-1)*(ls.get('wave.swap')?-1:1);
-            WV.track=[];WV.cool=now+1100;
-            if(['cook','end'].includes(st.view)){toast(dir>0?'Next ▶':'◀ Back');move(dir)}
-          }
-        }
-      }else if(frac<=0.01)WV.track=[];
+      for(let k=0;k<g.length;k++)if(Math.abs(g[k]-P[k]-shift)>24){n++;sx+=k%WW;sy+=(k/WW)|0;o[k*4]=255;o[k*4+1]=60;o[k*4+2]=40}
+      const frac=n/g.length,now=performance.now();
+      if(frac<QUIET){
+        WV.quiet++;
+        if(WV.seg&&++WV.seg.still>=2){const sg=WV.seg;WV.seg=null;if(!sg.bad)waveDone(sg)}
+      }else{
+        if(!WV.seg){WV.seg={pts:[],still:0,bad:WV.quiet<ARM_FRAMES||frac>0.9}}
+        const sg=WV.seg;sg.still=0;WV.quiet=0;
+        if(frac>0.9)sg.bad=true;
+        sg.pts.push({t:now,x:sx/n/WW,y:sy/n/WH});
+        if(now-sg.pts[0].t>1600)sg.bad=true;          // long, continuous motion is not a wave
+      }
+      $('waveInfo').textContent=WV.teach?`Teaching: wave ${3-WV.teach.length} more`:`motion ${Math.round(frac*100)}%${WV.seg?' ●':''}`;
     }
     pv.putImageData(pimg,0,0);
-    WV.prev=g;
+    WV.prev=g;WV.prevMean=mean;
   }else $('waveInfo').textContent='Waiting for camera…';
   WV.timer=setTimeout(waveTick,66);
 }
 $('waveBtn').onclick=()=>WV.on?waveStop():waveStart();
-$('waveSwap').onclick=()=>{ls.set('wave.swap',!ls.get('wave.swap'));toast(ls.get('wave.swap')?'Directions swapped':'Directions normal')};
+$('waveTeach').onclick=()=>{WV.teach=[];toast('Wave “Next” 3 times')};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&WV.on)waveStop(true);else if(!document.hidden&&['cook','end'].includes(st.view)&&ls.get('wave.on'))waveStart()});
 
 const h=window.claude?.hot;
