@@ -110,9 +110,6 @@ header h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.05;font-weight:8
 .wave[aria-pressed=true]{background:var(--red);color:#fff}
 #waveDot{width:12px;height:12px;border-radius:50%;background:var(--line);transition:transform .08s}
 .wave[aria-pressed=true] #waveDot{background:#fff}
-#wavePeek{position:fixed;right:10px;top:50%;transform:translateY(-50%);background:var(--ink);color:var(--bg);border-radius:14px;padding:6px;font-size:12px;text-align:center;z-index:8;opacity:.9}
-#wavePrev{display:block;width:128px;height:96px;border-radius:9px;transform:scaleX(-1)}
-#waveInfo{display:block;font-size:14px;padding-top:4px}
 #toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%) scale(.9);background:var(--ink);color:var(--bg);font-size:44px;font-weight:800;border-radius:28px;padding:18px 40px;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:9}
 #toast.on{opacity:.92;transform:translate(-50%,-50%) scale(1)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -158,7 +155,6 @@ header h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.05;font-weight:8
 
 <video id="cam" playsinline muted autoplay></video>
 <div id="toast" aria-live="polite"></div>
-<div id="wavePeek" hidden><canvas id="wavePrev" width="128" height="96"></canvas><span id="waveInfo">Camera starting…</span></div>
 <section class="view" id="end">
   <header class="pad"><button class="back" id="endBack">← Last step</button><h1 id="endTitle"></h1></header>
   <div class="done pad">
@@ -377,7 +373,7 @@ addEventListener('keydown',e=>{
 // ---- Hands-free: thumbs up = next, thumbs down = back. MediaPipe gesture model, runs on the iPad only in cook mode ----
 const WV={on:false,stream:null,timer:0,rec:null,loading:null,hold:{g:'',n:0},armed:true,free:0};
 // ---- Self-update: Home Screen apps keep an old saved copy; fetch the newest page and reload if it changed ----
-const APP_V='v7';
+const APP_V='v8';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});
@@ -395,7 +391,6 @@ const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTi
 function waveUI(msg){
   const b=$('waveBtn');b.setAttribute('aria-pressed',WV.on);
   b.lastChild.textContent=msg||('Hands-free: '+(WV.on?'on':'off'));
-  $('wavePeek').hidden=!WV.on;
 }
 function loadRec(){
   return WV.loading||=(async()=>{
@@ -411,17 +406,16 @@ function loadRec(){
   })().catch(e=>{WV.loading=null;throw e});
 }
 // Crash guard: if the page died while loading last time, don't auto-start again; show where it stopped.
-function stage(t){ls.set('wave.stage',t);const e=$('waveInfo');if(e)e.textContent='Loading '+t+'…'}
+function stage(t){ls.set('wave.stage',t);waveUI('Hands-free: loading '+t.split(':')[0]+'…')}
 async function waveStart(auto){
   if(WV.on)return;
   const crashed=ls.get('wave.stage');
-  if(auto&&crashed){ls.set('wave.on',false);waveUI('Hands-free: off');$('wavePeek').hidden=false;
-    $('waveInfo').textContent='Last try stopped at step '+crashed+'. Tap Hands-free to retry.';return}
+  if(auto&&crashed){ls.set('wave.on',false);waveUI('Hands-free stopped at '+crashed.split(':')[0]+' · tap to retry');return}
   if(!navigator.mediaDevices?.getUserMedia){waveUI('No camera access');return}
   try{
     WV.stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:15}}});
     const v=$('cam');v.srcObject=WV.stream;await v.play();
-    WV.on=true;ls.set('wave.on',true);waveUI();$('waveInfo').textContent='Loading hand model…';
+    WV.on=true;ls.set('wave.on',true);waveUI('Hands-free: loading…');
   }catch(e){WV.stream=null;ls.set('wave.on',false);waveUI(e.name==='NotAllowedError'?'Camera not allowed':'Camera unavailable');return}
   try{await loadRec()}catch(e){console.error(e);ls.del('wave.stage');waveStop(true);waveUI('Hand model failed: '+(e.message||e).slice(0,40));return}
   stage('4 of 4: first look');
@@ -434,19 +428,16 @@ function waveStop(keepPref){
   if(!keepPref)ls.set('wave.on',false);
   waveUI();
 }
-const pv=$('wavePrev').getContext('2d');
 const LABEL={Thumb_Up:'👍',Thumb_Down:'👎'};
 function waveTick(){
   if(!WV.on)return;
   const v=$('cam'),t0=performance.now();
   if(v.readyState>=2&&v.videoWidth){
-    pv.drawImage(v,0,0,128,96);
     let g='',score=0;
     try{
-      const r=WV.rec.recognizeForVideo(v,t0);if(ls.get('wave.stage'))ls.del('wave.stage');
+      const r=WV.rec.recognizeForVideo(v,t0);if(ls.get('wave.stage')){ls.del('wave.stage');waveUI()}
       const c=r.gestures?.[0]?.[0];
       if(c&&c.score>=0.6&&LABEL[c.categoryName]){g=c.categoryName;score=c.score}
-      $('waveInfo').textContent=c?(LABEL[c.categoryName]||'✋')+' '+c.categoryName.replace('_',' ')+' '+Math.round(c.score*100)+'%':'No hand';
     }catch(e){console.error(e)}
     // must be held for 3 checks in a row; then the hand must drop or change before it counts again
     if(g&&g===WV.hold.g)WV.hold.n++;else WV.hold={g,n:g?1:0};
