@@ -63,6 +63,8 @@ header h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.05;font-weight:8
 .chk.on span{color:var(--soft);text-decoration:line-through}
 .side{display:flex;flex-direction:column;gap:18px}
 .mynote{background:var(--note);border-radius:20px;padding:18px 20px;font-size:20px}
+.check{background:light-dark(#fde2df,#3d1c19);border-left:6px solid var(--red);border-radius:16px;padding:14px 18px;font-size:17px}
+.check b{display:block;color:var(--red);font-size:15px}
 .mynote b{display:block;font-size:14px;letter-spacing:0;color:var(--soft);font-weight:600}
 .facts{font-size:18px;color:var(--soft)}
 .facts strong{display:block;color:var(--ink);font-size:clamp(26px,3.6vw,40px);line-height:1.1}
@@ -311,7 +313,7 @@ function renderPrep(r){
   let k=0;
   $('ingList').innerHTML=r.ingredients.map(g=>`${g.group?`<h3>${esc(g.group)}</h3>`:''}${g.items.map(it=>{const j=k++;return `<button class="chk ${st.checked.includes(j)?'on':''}" data-j="${j}"><i>${st.checked.includes(j)?'✓':''}</i><span>${esc(it)}</span></button>`}).join('')}`).join('');
   const total=k,n=noteFor(r);
-  $('side').innerHTML=`${n?`<div class="mynote"><b>Your note from last time</b>${esc(n)}</div>`:''}
+  $('side').innerHTML=`${r.check?`<div class="check"><b>Check before cooking</b>${esc(r.check)}</div>`:''}${n?`<div class="mynote"><b>Your note from last time</b>${esc(n)}</div>`:''}
    <div class="facts"><strong>${r.minutes} min</strong>${r.servings?'Serves '+r.servings+' · ':''}${r.yield?'Makes '+esc(r.yield)+' · ':''}${r.steps.length} steps · ${esc(r.tags.method)}</div>
    ${r.recipeNotes.length?`<div class="small">${r.recipeNotes.map(esc).join('<br>')}</div>`:''}
    <button class="big" id="go" ${st.checked.length<total?'disabled':''}>Start cooking →</button>
