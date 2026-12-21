@@ -55,6 +55,7 @@ header h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.05;font-weight:8
 .chips{display:flex;flex-wrap:wrap;gap:10px;padding-top:16px}
 .chip{border:2px solid var(--line);background:transparent;border-radius:30px;min-height:52px;padding:0 20px;font-size:18px;font-weight:600}
 .chip em{font-style:normal;color:var(--soft);font-weight:500;margin-left:6px}
+.chip.mine{border-color:var(--red)}
 .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .chip.on em{color:inherit;opacity:.7}
 .cat{grid-column:1/-1;margin:14px 0 -4px;font-size:24px;display:flex;align-items:baseline;gap:10px}
@@ -178,7 +179,7 @@ header h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.05;font-weight:8
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-let R=[], st={view:'home',r:0,i:0,ans:{},qi:0,checked:[],from:'know'};
+let COLS=[], R=[], st={view:'home',r:0,i:0,ans:{},qi:0,checked:[],from:'know'};
 const NOTES_KEY='recipeNotes.v1';
 let notes=(()=>{try{return JSON.parse(localStorage.getItem(NOTES_KEY))||{}}catch{return{}}})();
 const noteFor=r=>notes[r.id]?.text||r.myNote||'';
@@ -239,7 +240,8 @@ async function loadDropbox(){
   const byId=new Map();
   lists.flat().forEach(r=>{if(r&&r.id&&Array.isArray(r.steps))byId.set(r.id,r)});
   const remote=(await download(NOTES_FILE))||{};
-  return {recs:[...byId.values()].sort((a,b)=>a.title.localeCompare(b.title)),remote};
+  const ci=files.findIndex(f=>/\/collections\.json$/.test(f.path_lower)),cols=ci>=0&&lists[ci]&&lists[ci].collections||[];
+  return {cols,recs:[...byId.values()].sort((a,b)=>a.title.localeCompare(b.title)),remote};
 }
 // notes: remote file is the record; a note saved while offline stays "pending" locally until uploaded
 async function syncNotes(remote){
@@ -337,7 +339,7 @@ const norm=t=>' '+String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u03
 const SYN=[['chickpea','chana','chole','garbanzo'],['potato','aloo'],['okra','bhindi'],['cauliflower','gobi'],['spinach','palak'],['bell pepper','capsicum'],['eggplant','brinjal','baingan'],['shrimp','prawn'],['lentil','dal','dhal'],['kidney bean','rajma'],['yogurt','curd','dahi'],['chili','chilli','chile'],['fenugreek','methi'],['peanut','groundnut'],['cilantro','coriander leave','coriander leaf'],['pasta','spaghetti','macaroni','penne'],['cottage cheese','paneer'],['green bean','bean']].map(g=>g.map(x=>norm(x).trim()));
 const expand=w=>{const set=new Set([w]);for(const g of SYN)if(g.includes(w))g.forEach(x=>set.add(x));if(set.has('dal'))set.add('chanadal');return [...set]}; // "dal" finds chana dal too, but "chana dal" finds only chana dal
 // fields that say what a recipe IS; "pairs with" and the summary are left out on purpose
-const fieldsOf=r=>r._f||(r._f={name:norm(r.title)+norm((r.tags.key||[]).join(' , ')),tag:norm([r.tags.cuisine,r.tags.course,r.tags.method,...(r.tags.diet||[])].join(' , ')),ing:norm(r.ingredients.flatMap(g=>g.items).join(' , '))});
+const fieldsOf=r=>r._f&&r._f.cols===COLS?r._f:(r._f={cols:COLS,name:norm(r.title)+norm((r.tags.key||[]).join(' , ')),tag:norm([r.tags.cuisine,r.tags.course,r.tags.method,...(r.tags.diet||[]),...colsOf(r)].join(' , ')),ing:norm(r.ingredients.flatMap(g=>g.items).join(' , '))});
 function search(term){
   const words=norm(term).trim().split(' ').filter(Boolean);if(!words.length)return null;
   // score each word: 3 = in the title or key ingredients, 2 = cuisine/course/method/diet, 1 = only in the ingredient list
@@ -360,6 +362,9 @@ function search(term){
   return res.sort((a,b)=>b.score-a.score||a.r.title.localeCompare(b.r.title));
 }
 
+// ---- your own collections ("For ...", "Barbecue"): named in Dropbox, so they never live in this public code ----
+function colsOf(r){const out=new Set(r.collections||[]);for(const c of COLS)if((c.ids||[]).includes(r.id))out.add(c.name);return [...out]}
+function colNames(){const n=COLS.map(c=>c.name);R.forEach(r=>(r.collections||[]).forEach(x=>{if(!n.includes(x))n.push(x)}));return n}
 const tile=(r,sug)=>`<button class="tile" data-id="${esc(r.id)}"><b>${esc(r.title)}</b><span>${esc(r.tags.cuisine)} · ${esc(r.tags.course)} · ${r.minutes} min</span>${sug&&why(r)?`<span class="why">${esc(why(r))}</span>`:''}${noteFor(r)?'<span>📝 has your note</span>':''}</button>`;
 function renderList(){
   const sug=st.from==='suggest';
@@ -375,12 +380,12 @@ function renderList(){
     if(b.length)h+=`<h2 class="cat">Also uses “${esc(term)}” <small>in the ingredients · ${b.length}</small></h2>`+b.map(x=>tile(x.r)).join('');
     $('grid').innerHTML=h||`<p>Nothing matches “${esc(term)}”.</p>`;return;
   }
-  const by={};R.forEach(r=>(by[catOf(r)]??=[]).push(r));
-  const cats=CATS.filter(c=>by[c]);
+  const by={};R.forEach(r=>{(by[catOf(r)]??=[]).push(r);colsOf(r).forEach(c=>(by['★'+c]??=[]).push(r))});
+  const mine=colNames().map(c=>'★'+c).filter(c=>by[c]),cats=[...mine,...CATS.filter(c=>by[c])];
   if(st.cat&&!by[st.cat])st.cat=null;
   $('chips').style.display='';
-  $('chips').innerHTML=`<button class="chip${st.cat?'':' on'}" data-c="">All<em>${R.length}</em></button>`+cats.map(c=>`<button class="chip${st.cat===c?' on':''}" data-c="${esc(c)}">${esc(c)}<em>${by[c].length}</em></button>`).join('');
-  $('grid').innerHTML=cats.filter(c=>!st.cat||st.cat===c).map(c=>`<h2 class="cat">${esc(c)} <small>${by[c].length}</small></h2>`+by[c].sort((x,y)=>x.title.localeCompare(y.title)).map(r=>tile(r)).join('')).join('');
+  $('chips').innerHTML=`<button class="chip${st.cat?'':' on'}" data-c="">All<em>${R.length}</em></button>`+cats.map(c=>`<button class="chip${st.cat===c?' on':''}${c[0]==='★'?' mine':''}" data-c="${esc(c)}">${esc(c.replace(/^★/,'★ '))}<em>${by[c].length}</em></button>`).join('');
+  $('grid').innerHTML=cats.filter(c=>!st.cat||st.cat===c).map(c=>`<h2 class="cat">${esc(c.replace(/^★/,'★ '))} <small>${by[c].length}</small></h2>`+by[c].sort((x,y)=>x.title.localeCompare(y.title)).map(r=>tile(r)).join('')).join('');
 }
 $('chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;st.cat=b.dataset.c||null;renderList()});
 $('search').addEventListener('input',renderList);
@@ -442,7 +447,7 @@ addEventListener('keydown',e=>{
 // ---- Hands-free: thumbs up = next, thumbs down = back. MediaPipe gesture model, runs on the iPad only in cook mode ----
 const WV={on:false,stream:null,timer:0,rec:null,loading:null,hold:{g:'',n:0},armed:true,free:0};
 // ---- Self-update: Home Screen apps keep an old saved copy; fetch the newest page and reload if it changed ----
-const APP_V='v9';
+const APP_V='v10';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});
@@ -523,7 +528,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&WV.on)wave
 
 const h=window.claude?.hot;
 h?.snapshot(()=>st);
-const local=()=>fetch('recipes/pilot.json').then(x=>{if(!x.ok)throw 0;return x.json()}).catch(()=>fetch('recipes/sample.json').then(x=>x.json()));
+const local=()=>(fetch('recipes/collections.json').then(x=>x.ok?x.json():{}).then(c=>{COLS=c.collections||[]}).catch(()=>{})).then(()=>fetch('recipes/pilot.json')).then(x=>{if(!x.ok)throw 0;return x.json()}).catch(()=>fetch('recipes/sample.json').then(x=>x.json()));
 let started=false;
 function go(){if(!started){started=true;const start=d=>{if(d&&d.view&&R[d.r])st=Object.assign(st,d);show(st.view)};h?.ready?h.ready(start):start(h?.data)}else if(st.view==='home')render()}
 async function boot(){
@@ -531,11 +536,11 @@ async function boot(){
   if(DBX_OK&&q.get('code')){history.replaceState(null,'',REDIRECT);try{await exchange(q.get('code'))}catch(e){dbxMsg=e.message}}
   if(DBX_OK&&q.get('error')){history.replaceState(null,'',REDIRECT);dbxMsg='Dropbox sign-in was cancelled.'}
   const cache=DBX_OK&&ls.get('dbx.cache');
-  if(cache&&ls.get('dbx.tok')){R=cache;SRC='from Dropbox';go()}
+  if(cache&&ls.get('dbx.tok')){R=cache;COLS=ls.get('dbx.cols')||[];SRC='from Dropbox';go()}
   if(DBX_OK&&ls.get('dbx.tok')){
     try{
       SRC='checking Dropbox…';if(started&&st.view==='home')render();
-      const {recs,remote}=await loadDropbox();
+      const {recs,remote,cols}=await loadDropbox();COLS=cols;ls.set('dbx.cols',cols);
       await syncNotes(remote);
       if(recs.length){R=recs;ls.set('dbx.cache',recs)}
       SRC=recs.length?'from Dropbox':'Dropbox folder has no recipes yet';dbxMsg='';
