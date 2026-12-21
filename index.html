@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Recipe assistant</title>
+<meta name="claude:search" content="A kitchen recipe assistant sized for a 10-inch iPad. It asks whether you know what to make or want a suggestion, narrows choices by cuisine, key ingredient, course and time, then shows an ingredient checklist with your note from last time and guides cooking three steps at a time with amounts highlighted inside each step. Tap right to advance, left to go back; arrow keys and page-turner pedals also work.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141414);--ink:light-dark(#151515,#f3f1ee);--soft:light-dark(#6b6b6b,#a9a6a1);--panel:light-dark(#f4f2ef,#1f1f1f);--line:light-dark(#e3e0dc,#2e2e2e);--red:#d93a2b;--note:light-dark(#fff3c4,#3a3216)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+.view{display:none;min-height:100%;flex-direction:column}
+.view.on{display:flex}
+.pad{padding-inline:clamp(16px,4vw,40px)}
+header{display:flex;align-items:center;gap:16px;padding-block:14px;border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.05;font-weight:800;flex:1}
+.back{border:0;background:var(--panel);border-radius:999px;min-height:48px;padding:0 20px;font-weight:600;flex:none}
+.big{border:0;background:var(--red);color:#fff;border-radius:24px;min-height:72px;padding:0 36px;font-size:26px;font-weight:800}
+.big:disabled{opacity:.35}
+.ghost{border:2px solid var(--line);background:transparent;border-radius:24px;min-height:72px;padding:0 28px;font-size:22px;font-weight:600}
+.small{color:var(--soft);font-size:14px}
+/* home */
+#home{justify-content:center;align-items:center;text-align:center;gap:28px;padding:40px}
+#home h1{font-size:clamp(38px,6vw,64px);line-height:1.05;margin:0}
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;width:min(100%,820px)}
+.choice{border:0;border-radius:28px;padding:36px 24px;min-height:220px;display:flex;flex-direction:column;justify-content:center;gap:10px;font-size:clamp(26px,3.4vw,36px);font-weight:800;line-height:1.1}
+.choice span{font-size:18px;font-weight:400;opacity:.85}
+.choice.a{background:var(--red);color:#fff}
+.choice.b{background:var(--panel)}
+@media(max-width:600px){.choices{grid-template-columns:1fr}}
+/* question */
+.q{flex:1;display:flex;flex-direction:column;justify-content:center;gap:28px;padding-block:32px}
+.q h2{font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0}
+.opts{display:flex;flex-wrap:wrap;gap:14px}
+.opt{border:0;background:var(--panel);border-radius:999px;min-height:64px;padding:0 28px;font-size:22px;font-weight:600}
+.opt.any{background:transparent;border:2px dashed var(--line)}
+.opt em{font-style:normal;color:var(--soft);font-weight:400;margin-left:6px;font-size:17px}
+.dots{display:flex;gap:8px}
+.dots i{width:40px;height:6px;border-radius:6px;background:var(--line)}
+.dots i.on{background:var(--red)}
+/* list */
+.search{width:100%;min-height:60px;border-radius:18px;border:2px solid var(--line);background:var(--bg);padding:0 20px;font-size:20px;margin-top:20px;-webkit-user-select:text;user-select:text}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:18px;padding-block:20px}
+.tile{border:0;text-align:left;background:var(--panel);border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:6px;min-height:150px}
+.tile b{font-size:22px;line-height:1.15}
+.tile span{color:var(--soft);font-size:15px}
+.tile .why{color:var(--red);font-weight:600;font-size:15px}
+/* ingredients */
+.ing{flex:1;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:clamp(16px,4vw,48px);padding-block:24px}
+.ing h3{margin:18px 0 4px;font-size:16px;color:var(--soft);font-weight:600}
+.ing h3:first-child{margin-top:0}
+.chk{display:flex;align-items:center;gap:16px;width:100%;border:0;background:transparent;text-align:left;padding:12px 4px;border-bottom:1px solid var(--line);font-size:clamp(19px,2.2vw,24px)}
+.chk i{flex:none;width:36px;height:36px;border-radius:10px;border:3px solid var(--line);display:grid;place-items:center;font-style:normal;font-weight:800;color:#fff}
+.chk.on i{background:var(--red);border-color:var(--red)}
+.chk.on span{color:var(--soft);text-decoration:line-through}
+.side{display:flex;flex-direction:column;gap:18px}
+.mynote{background:var(--note);border-radius:20px;padding:18px 20px;font-size:20px}
+.mynote b{display:block;font-size:14px;letter-spacing:0;color:var(--soft);font-weight:600}
+.facts{font-size:18px;color:var(--soft)}
+.facts strong{display:block;color:var(--ink);font-size:clamp(26px,3.6vw,40px);line-height:1.1}
+@media(max-width:760px){.ing{grid-template-columns:1fr}}
+/* cook */
+#cook header{border:0}
+.bar{height:8px;background:var(--line);border-radius:8px;overflow:hidden}
+.bar div{height:100%;background:var(--red);transition:width .3s}
+.steps{flex:1;display:flex;flex-direction:column;gap:12px;padding-block:14px 14px;position:relative}
+.step{display:flex;gap:20px;align-items:flex-start;border-radius:22px;padding:16px 24px;background:var(--panel)}
+.step .n{flex:none;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:22px;background:var(--line)}
+.step .body{flex:1;font-size:clamp(20px,2.3vw,26px);line-height:1.35}
+.step mark{background:none;color:inherit;font-weight:800;border-bottom:3px solid var(--red)}
+.step.now{background:var(--red);color:#fff;flex:1.6;align-items:center}
+.step.now mark{background:#fff;color:var(--red);border:0;border-radius:8px;padding:0 6px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.step.now .n{background:#fff;color:var(--red);width:64px;height:64px;font-size:28px}
+.step.now .body{font-size:clamp(28px,3.6vw,42px);line-height:1.3;font-weight:600}
+.step.later{opacity:.8}
+.step ul{margin:6px 0 8px;padding-left:1.1em}
+.step li{margin:2px 0}
+.step li::marker{color:var(--red)}
+.step.now li::marker{color:#fff}
+.step ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));column-gap:28px}
+.step.now li{margin:6px 0}
+.badge{display:inline-block;margin-top:10px;margin-right:8px;font-size:17px;font-weight:800;background:rgba(127,127,127,.18);border-radius:999px;padding:4px 14px}
+.step.now .badge{background:rgba(255,255,255,.22);font-size:22px;padding:6px 18px}
+.tip{display:block;margin-top:10px;font-size:18px;font-weight:600;background:var(--note);color:var(--ink);border-radius:12px;padding:6px 12px}
+.hint{display:flex;justify-content:space-between;color:var(--soft);font-size:15px;padding-bottom:18px}
+.zone{position:absolute;inset:0;display:grid;grid-template-columns:1fr 2fr}
+.zone button{border:0;background:transparent}
+.zone button:active{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+/* done */
+.done{flex:1;display:flex;flex-direction:column;justify-content:center;gap:20px;padding-block:32px;max-width:820px}
+.done h2{font-size:clamp(36px,6vw,56px);line-height:1.05;margin:0}
+.done textarea{width:100%;min-height:140px;border-radius:18px;border:2px solid var(--line);background:var(--bg);padding:16px;font:inherit;font-size:20px;-webkit-user-select:text;user-select:text}
+.row{display:flex;gap:14px;flex-wrap:wrap}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<section class="view on" id="home">
+  <h1>What's cooking?</h1>
+  <div class="choices">
+    <button class="choice a" id="know">I know what to make<span>Search my recipes</span></button>
+    <button class="choice b" id="suggest">Suggest something<span>A few quick questions</span></button>
+  </div>
+  <p class="small" id="count"></p>
+</section>
+
+<section class="view" id="ask">
+  <header class="pad"><button class="back" id="askBack">← Back</button><div class="dots" id="dots"></div></header>
+  <div class="q pad" id="q"></div>
+</section>
+
+<section class="view" id="list">
+  <header class="pad"><button class="back" id="listBack">← Start</button><h1 id="listTitle"></h1></header>
+  <div class="pad" id="searchWrap"><input class="search" id="search" type="search" placeholder="Search recipes or ingredients" autocomplete="off"></div>
+  <div class="grid pad" id="grid"></div>
+</section>
+
+<section class="view" id="prep">
+  <header class="pad"><button class="back" id="prepBack">← Recipes</button><h1 id="prepTitle"></h1></header>
+  <div class="ing pad">
+    <div id="ingList"></div>
+    <div class="side" id="side"></div>
+  </div>
+</section>
+
+<section class="view" id="cook">
+  <header class="pad"><button class="back" id="cookBack">← Ingredients</button><h1 id="cookTitle"></h1></header>
+  <div class="bar pad" style="margin-inline:clamp(16px,4vw,40px);padding:0"><div id="bar"></div></div>
+  <div class="steps pad" id="steps"></div>
+  <div class="hint pad"><span>Tap left: back</span><span id="stepCount"></span><span>Tap right: next</span></div>
+</section>
+
+<section class="view" id="end">
+  <header class="pad"><button class="back" id="endBack">← Last step</button><h1 id="endTitle"></h1></header>
+  <div class="done pad">
+    <h2>Done. Enjoy!</h2>
+    <label for="noteBox" style="font-size:20px">Anything to remember next time? Tap the box, then the microphone on the keyboard to speak.</label>
+    <textarea id="noteBox"></textarea>
+    <div class="row"><button class="big" id="saveNote">Save note</button><button class="ghost" id="skipNote">Skip</button></div>
+    <p class="small" id="saved"></p>
+  </div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let R=[], st={view:'home',r:0,i:0,ans:{},qi:0,checked:[],from:'know'};
+const NOTES_KEY='recipeNotes.v1';
+const notes=(()=>{try{return JSON.parse(localStorage.getItem(NOTES_KEY))||{}}catch{return{}}})();
+const noteFor=r=>notes[r.id]?.text||r.myNote||'';
+
+// ---- questions for "suggest" ----
+const QS=[
+ {k:'cuisine',q:'What kind of food?',get:r=>[r.tags.cuisine]},
+ {k:'key',q:'Key ingredient?',get:r=>r.tags.key},
+ {k:'course',q:'What is it for?',get:r=>[r.tags.course]},
+ {k:'time',q:'How much time do you have?',get:r=>[r.minutes<=30?'30 min or less':r.minutes<=60?'About an hour':'No rush']}
+];
+const matches=()=>R.filter(r=>QS.every(Q=>!st.ans[Q.k]||Q.get(r).includes(st.ans[Q.k])));
+
+function show(v){st.view=v;for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id===v);render();scrollTo(0,0)}
+
+function render(){
+  const r=R[st.r];
+  if(st.view==='home') $('count').textContent=R.length+' recipes loaded (sample)';
+  if(st.view==='ask') renderAsk();
+  if(st.view==='list') renderList();
+  if(st.view==='prep') renderPrep(r);
+  if(st.view==='cook') renderCook(r);
+  if(st.view==='end'){$('endTitle').textContent=r.title;$('noteBox').value=noteFor(r);$('saved').textContent=''}
+}
+
+function renderAsk(){
+  // skip questions that can't narrow anything
+  let pool=matches();
+  while(st.qi<QS.length){
+    const vals=new Set(pool.flatMap(QS[st.qi].get));
+    if(vals.size>1)break;
+    st.qi++;
+  }
+  if(st.qi>=QS.length||pool.length<=3){show('list');return}
+  const Q=QS[st.qi],cnt={};
+  pool.forEach(r=>Q.get(r).forEach(v=>cnt[v]=(cnt[v]||0)+1));
+  const opts=Object.entries(cnt).sort((a,b)=>b[1]-a[1]);
+  $('dots').innerHTML=QS.map((_,k)=>`<i class="${k<=st.qi?'on':''}"></i>`).join('');
+  $('q').innerHTML=`<h2>${esc(Q.q)}</h2><div class="opts">${opts.map(([v,n])=>`<button class="opt" data-v="${esc(v)}">${esc(v)}<em>${n}</em></button>`).join('')}<button class="opt any" data-v="">Anything</button></div><p class="small">${pool.length} recipes match so far</p>`;
+}
+$('q').addEventListener('click',e=>{const b=e.target.closest('.opt');if(!b)return;st.ans[QS[st.qi].k]=b.dataset.v||undefined;st.qi++;render()});
+
+function why(r){return QS.filter(Q=>st.ans[Q.k]).map(Q=>st.ans[Q.k]).join(' · ')}
+function renderList(){
+  const sug=st.from==='suggest';
+  $('listTitle').textContent=sug?'Try one of these':'Your recipes';
+  $('searchWrap').style.display=sug?'none':'';
+  const term=$('search').value.trim().toLowerCase();
+  let list=sug?matches():R.filter(r=>!term||(r.title+' '+r.ingredients.flatMap(g=>g.items).join(' ')+' '+Object.values(r.tags).flat().join(' ')).toLowerCase().includes(term));
+  if(sug)list=list.slice().sort(()=>Math.random()-.5).slice(0,3);
+  $('grid').innerHTML=list.map(r=>`<button class="tile" data-id="${esc(r.id)}"><b>${esc(r.title)}</b><span>${esc(r.tags.cuisine)} · ${esc(r.tags.course)} · ${r.minutes} min</span>${sug&&why(r)?`<span class="why">${esc(why(r))}</span>`:''}${noteFor(r)?'<span>📝 has your note</span>':''}</button>`).join('')||'<p>No matches.</p>';
+}
+$('search').addEventListener('input',renderList);
+$('grid').addEventListener('click',e=>{const t=e.target.closest('.tile');if(!t)return;st.r=R.findIndex(r=>r.id===t.dataset.id);st.i=0;st.checked=[];show('prep')});
+
+function renderPrep(r){
+  $('prepTitle').textContent=r.title;
+  let k=0;
+  $('ingList').innerHTML=r.ingredients.map(g=>`${g.group?`<h3>${esc(g.group)}</h3>`:''}${g.items.map(it=>{const j=k++;return `<button class="chk ${st.checked.includes(j)?'on':''}" data-j="${j}"><i>${st.checked.includes(j)?'✓':''}</i><span>${esc(it)}</span></button>`}).join('')}`).join('');
+  const total=k,n=noteFor(r);
+  $('side').innerHTML=`${n?`<div class="mynote"><b>Your note from last time</b>${esc(n)}</div>`:''}
+   <div class="facts"><strong>${r.minutes} min</strong>${r.servings?'Serves '+r.servings+' · ':''}${r.yield?'Makes '+esc(r.yield)+' · ':''}${r.steps.length} steps · ${esc(r.tags.method)}</div>
+   ${r.recipeNotes.length?`<div class="small">${r.recipeNotes.map(esc).join('<br>')}</div>`:''}
+   <button class="big" id="go" ${st.checked.length<total?'disabled':''}>Start cooking →</button>
+   <button class="ghost" id="skip">${st.checked.length<total?`Skip checklist (${st.checked.length} of ${total} checked)`:'All set'}</button>`;
+  $('go').onclick=()=>show('cook');$('skip').onclick=()=>show('cook');
+}
+$('ingList').addEventListener('click',e=>{const b=e.target.closest('.chk');if(!b)return;const j=+b.dataset.j;st.checked=st.checked.includes(j)?st.checked.filter(x=>x!==j):[...st.checked,j];render()});
+
+const fmtT=s=>s>=3600?Math.round(s/360)/10+' hr':s>=60?Math.round(s/60)+' min':s+' sec';
+const stepHTML=t=>esc(t??'').replace(/\{\{(.+?)\}\}/g,'<mark>$1</mark>');
+function renderCook(r){
+  $('cookTitle').textContent=r.title;
+  const n=r.steps.length;
+  $('bar').style.width=(st.i/n*100)+'%';
+  $('steps').innerHTML=r.steps.slice(st.i,st.i+3).map((s,k)=>`<div class="step ${k?'later':'now'}"><div class="n">${st.i+k+1}</div><div class="body"><div>${stepHTML(s.text)}</div>${s.items?`<ul>${s.items.map(x=>`<li><mark>${esc(x)}</mark></li>`).join('')}</ul>`:''}${s.after?`<div>${stepHTML(s.after)}</div>`:''}${s.timer?`<span class="badge">⏱ ${fmtT(s.timer)}</span>`:''}${s.tip&&!k?`<span class="tip">${esc(s.tip)}</span>`:''}</div></div>`).join('')+'<div class="zone"><button aria-label="Previous step" id="prev"></button><button aria-label="Next step" id="next"></button></div>';
+  $('stepCount').textContent=`Step ${st.i+1} of ${n}`;
+  $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);
+}
+function move(d){
+  const n=R[st.r].steps.length;
+  if(st.view==='end'){if(d<0){st.i=n-1;show('cook')}return}
+  if(st.i+d>=n){show('end');return}
+  if(st.i+d<0)return;
+  st.i+=d;render();
+}
+
+$('know').onclick=()=>{st.from='know';$('search').value='';show('list')};
+$('suggest').onclick=()=>{st.from='suggest';st.ans={};st.qi=0;show('ask')};
+$('askBack').onclick=()=>{if(st.qi>0){st.qi--;delete st.ans[QS[st.qi].k];render()}else show('home')};
+$('listBack').onclick=()=>show('home');
+$('prepBack').onclick=()=>show('list');
+$('cookBack').onclick=()=>show('prep');
+$('endBack').onclick=()=>{st.i=R[st.r].steps.length-1;show('cook')};
+$('skipNote').onclick=()=>show('home');
+$('saveNote').onclick=()=>{
+  const r=R[st.r],t=$('noteBox').value.trim();
+  notes[r.id]={text:t,date:new Date().toLocaleDateString()};
+  try{localStorage.setItem(NOTES_KEY,JSON.stringify(notes))}catch{}
+  $('saved').textContent='Saved. You will see it next time on the ingredients screen.';
+  setTimeout(()=>show('home'),1200);
+};
+
+addEventListener('keydown',e=>{
+  if(!['cook','end'].includes(st.view)||e.target.tagName==='TEXTAREA')return;
+  if(['ArrowRight','ArrowDown','PageDown',' '].includes(e.key)){e.preventDefault();move(1)}
+  if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)){e.preventDefault();move(-1)}
+});
+
+const h=window.claude?.hot;
+h?.snapshot(()=>st);
+fetch('recipes/sample.json').then(x=>x.json()).then(data=>{
+  R=data;
+  const start=d=>{if(d&&d.view&&R[d.r]){st=Object.assign(st,d)}show(st.view)};
+  h?.ready?h.ready(start):start(h?.data);
+}).catch(()=>{$('count').textContent='Could not load recipes.'});
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+[
+ {
+  "id": "sample-tomato-soup",
+  "title": "Sample: Tomato Basil Soup",
+  "source": {"sample": true},
+  "summary": "A made-up sample so the app has something to show before it connects to Dropbox.",
+  "servings": 4,
+  "minutes": 40,
+  "tags": {"cuisine": "Italian", "course": "Soup", "key": ["tomatoes"], "method": "Stovetop", "diet": ["vegetarian"], "pairsWith": ["grilled cheese"]},
+  "myNote": "",
+  "ingredients": [
+   {"group": "", "items": ["2 tbsp olive oil", "1 onion, diced", "3 garlic cloves", "2 cans (28 oz) whole tomatoes", "2 cups vegetable stock", "1 handful fresh basil", "½ cup cream", "Salt and pepper"]}
+  ],
+  "steps": [
+   {"text": "Heat {{2 tbsp olive oil}} in a large pot over medium heat."},
+   {"text": "Add {{1 diced onion}}. Cook until soft and golden.", "timer": 360},
+   {"text": "Add {{3 garlic cloves}} and cook until fragrant.", "timer": 60},
+   {"text": "Add:", "items": ["2 cans whole tomatoes, with juice", "2 cups vegetable stock"], "after": "Bring to a boil."},
+   {"text": "Lower the heat and simmer, stirring now and then.", "timer": 1200},
+   {"text": "Add {{1 handful basil}}, then blend until smooth."},
+   {"text": "Stir in {{½ cup cream}}. Season with salt and pepper and serve."}
+  ],
+  "recipeNotes": []
+ }
+]
