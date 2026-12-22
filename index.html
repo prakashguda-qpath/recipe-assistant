@@ -133,6 +133,9 @@ header h1{margin:0;font-size:clamp(26px,4vw,40px);line-height:1.05;font-weight:8
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 h1,h2,h3,.big,.choice,.step .n,#toast,.tile b,.facts strong,.cat{font-family:Fredoka,Nunito,system-ui,sans-serif;font-weight:600}
 .choice span{font-family:Nunito,system-ui,sans-serif;font-weight:500}
+header h1{white-space:nowrap;overflow:hidden;text-overflow:clip}
+header.tight .back:not(.wave){font-size:0;padding:0 18px}header.tight .back:not(.wave)::first-letter{font-size:24px}
+header.tight .wave{font-size:14px;padding:0 14px}
 </style>
 </head>
 <body>
@@ -296,6 +299,12 @@ const QS=[
 ];
 const matches=()=>R.filter(r=>QS.every(Q=>!st.ans[Q.k]||Q.get(r).includes(st.ans[Q.k])));
 
+// shrink each header title until it fits on one line (min 16px)
+function fitTitles(){for(const h of document.querySelectorAll('.view.on header h1')){const hd=h.parentNode;hd.classList.remove('tight');
+  const shrink=()=>{h.style.fontSize='';let fs=parseFloat(getComputedStyle(h).fontSize);while(h.scrollWidth>h.clientWidth+1&&fs>14){fs-=1;h.style.fontSize=fs+'px'}return fs};
+  if(shrink()<24){hd.classList.add('tight');shrink()}}}
+addEventListener('resize',()=>fitTitles());
+document.fonts&&document.fonts.ready.then(()=>fitTitles());
 function show(v){const was=st.view;st.view=v;const cooking=['cook','end'].includes(v);if(typeof WV!=='undefined'){if(!cooking&&WV.on)waveStop(true);else if(cooking&&!WV.on&&ls.get('wave.on')&&!['cook','end'].includes(was))waveStart(true)}for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id===v);render();scrollTo(0,0)}
 
 function render(){
@@ -306,6 +315,7 @@ function render(){
   if(st.view==='prep') renderPrep(r);
   if(st.view==='cook') renderCook(r);
   if(st.view==='end'){$('endTitle').textContent=r.title;$('noteBox').value=noteFor(r);$('saved').textContent=''}
+  fitTitles();
 }
 
 function renderAsk(){
@@ -458,7 +468,7 @@ addEventListener('keydown',e=>{
 // ---- Hands-free: thumbs up = next, thumbs down = back. MediaPipe gesture model, runs on the iPad only in cook mode ----
 const WV={on:false,stream:null,timer:0,rec:null,loading:null,hold:{g:'',n:0},armed:true,free:0};
 // ---- Self-update: Home Screen apps keep an old saved copy; fetch the newest page and reload if it changed ----
-const APP_V='v13';
+const APP_V='v14';
 async function checkUpdate(){
   try{
     const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});
